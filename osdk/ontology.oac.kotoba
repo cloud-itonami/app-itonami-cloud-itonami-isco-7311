@@ -1,0 +1,116 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-isco-7311
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.precisioninstrumentworkshopcoordination.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:as-of "2026-12-15")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-isco-7311")
+  (:iri-base "https://itonami.cloud/ns/precision-instrument-workshop-coordination#")
+
+  (class :precision-instrument-workshop-coordination/WorkshopCrew
+    (:extends [:kotoba/Resource])
+    (:implements [:precision-instrument-workshop-coordination/DomainGovernedArtifact])
+    (:primary-key :precision-instrument-workshop-coordination/entityId)
+    (:required [:precision-instrument-workshop-coordination/entityId :precision-instrument-workshop-coordination/crewName :precision-instrument-workshop-coordination/specializationCode :precision-instrument-workshop-coordination/memberCount :precision-instrument-workshop-coordination/activeSince :precision-instrument-workshop-coordination/isCertified])
+    (:invariant "A WorkshopCrew must hold :isCertified true before any FabricationTask can be assigned; certification expiry invalidates the assignment link.")
+    (:meaning "governor-gated-crew-entity"))
+
+  (class :precision-instrument-workshop-coordination/FabricationTask
+    (:extends [:kotoba/Resource])
+    (:implements [:precision-instrument-workshop-coordination/DomainGovernedArtifact])
+    (:primary-key :precision-instrument-workshop-coordination/entityId)
+    (:required [:precision-instrument-workshop-coordination/entityId :precision-instrument-workshop-coordination/taskDescription :precision-instrument-workshop-coordination/instrumentType :precision-instrument-workshop-coordination/estimatedHours :precision-instrument-workshop-coordination/scheduledStart :precision-instrument-workshop-coordination/isCompleted])
+    (:invariant "CalibrationRecord entries are append-only; once :isWithinTolerance is set, the record cannot be mutated and must be superseded by a new reco")
+    (:meaning "immutable-precision-audit-entry"))
+
+  (class :precision-instrument-workshop-coordination/CalibrationRecord
+    (:extends [:kotoba/Resource])
+    (:implements [:precision-instrument-workshop-coordination/DomainGovernedArtifact])
+    (:primary-key :precision-instrument-workshop-coordination/entityId)
+    (:required [:precision-instrument-workshop-coordination/entityId :precision-instrument-workshop-coordination/instrumentSerial :precision-instrument-workshop-coordination/toleranceDeviation :precision-instrument-workshop-coordination/calibrationDate :precision-instrument-workshop-coordination/isWithinTolerance :precision-instrument-workshop-coordination/nextCalibrationDue])
+    (:invariant "A GovernorDecision with :requiresApproval true must not transition to :commit until a human approver sets the approval flag; the governor bl")
+    (:meaning "pipeline-decision-gate"))
+
+  (class :precision-instrument-workshop-coordination/SupplyOrder
+    (:extends [:kotoba/Resource])
+    (:implements [:precision-instrument-workshop-coordination/DomainGovernedArtifact])
+    (:primary-key :precision-instrument-workshop-coordination/entityId)
+    (:required [:precision-instrument-workshop-coordination/entityId :precision-instrument-workshop-coordination/orderReference :precision-instrument-workshop-coordination/materialCategory :precision-instrument-workshop-coordination/quantityOrdered :precision-instrument-workshop-coordination/orderPlacedAt :precision-instrument-workshop-coordination/isFulfilled])
+    (:invariant "A FabricationTask cannot be scheduled to start until all linked SupplyOrders have :isFulfilled true, enforcing material-readiness as a preco")
+    (:meaning "logistics-coordination-entity"))
+
+  (class :precision-instrument-workshop-coordination/GovernorDecision
+    (:extends [:kotoba/Resource])
+    (:implements [:precision-instrument-workshop-coordination/DomainGovernedArtifact])
+    (:primary-key :precision-instrument-workshop-coordination/entityId)
+    (:required [:precision-instrument-workshop-coordination/entityId :precision-instrument-workshop-coordination/decisionOutcome :precision-instrument-workshop-coordination/governorVersion :precision-instrument-workshop-coordination/decidedAt :precision-instrument-workshop-coordination/requiresApproval :precision-instrument-workshop-coordination/auditHash])
+    (:invariant "ActorStateSnapshot records must form a total order by :snapshotTakenAt; gaps in the sequence indicate a lost state transition and trigger an")
+    (:meaning "langgraph-state-audit"))
+
+  (class :precision-instrument-workshop-coordination/ActorStateSnapshot
+    (:extends [:kotoba/Resource])
+    (:implements [:precision-instrument-workshop-coordination/DomainGovernedArtifact])
+    (:primary-key :precision-instrument-workshop-coordination/entityId)
+    (:required [:precision-instrument-workshop-coordination/entityId :precision-instrument-workshop-coordination/pipelineStage :precision-instrument-workshop-coordination/snapshotTakenAt :precision-instrument-workshop-coordination/isInterrupted :precision-instrument-workshop-coordination/retryCount])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "A point-in-time capture of the InstrumentMakerActor langgraph state during the intake-advise-govern-decide pipeline."))
+
+  (relation :precision-instrument-workshop-coordination/crewAssignedTasks
+    (:from :precision-instrument-workshop-coordination/WorkshopCrew)
+    (:to :precision-instrument-workshop-coordination/FabricationTask)
+    (:foreign-key :precision-instrument-workshop-coordination/entityId))
+
+  (relation :precision-instrument-workshop-coordination/taskRequiresCalibration
+    (:from :precision-instrument-workshop-coordination/FabricationTask)
+    (:to :precision-instrument-workshop-coordination/CalibrationRecord)
+    (:foreign-key :precision-instrument-workshop-coordination/entityId))
+
+  (relation :precision-instrument-workshop-coordination/taskConsumesSupply
+    (:from :precision-instrument-workshop-coordination/FabricationTask)
+    (:to :precision-instrument-workshop-coordination/SupplyOrder)
+    (:foreign-key :precision-instrument-workshop-coordination/entityId))
+
+  (relation :precision-instrument-workshop-coordination/governorReviewedDecisions
+    (:from :precision-instrument-workshop-coordination/GovernorDecision)
+    (:to :precision-instrument-workshop-coordination/ActorStateSnapshot)
+    (:foreign-key :precision-instrument-workshop-coordination/entityId))
+
+  (relation :precision-instrument-workshop-coordination/crewOperatesUnderGovernor
+    (:from :precision-instrument-workshop-coordination/WorkshopCrew)
+    (:to :precision-instrument-workshop-coordination/GovernorDecision)
+    (:foreign-key :precision-instrument-workshop-coordination/entityId))
+
+  (action :precision-instrument-workshop-coordination/assign-crew-to-task
+    (:target :precision-instrument-workshop-coordination/FabricationTask)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Assigns a WorkshopCrew to a FabricationTask, updating the task's crew linkage and logging the assignment in the audit ledger."))
+
+  (action :precision-instrument-workshop-coordination/record-calibration-result
+    (:target :precision-instrument-workshop-coordination/CalibrationRecord)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Creates or updates a CalibrationRecord with measured tolerance deviation and pass/fail determination for an instrument."))
+
+  (action :precision-instrument-workshop-coordination/escalate-governor-decision
+    (:target :precision-instrument-workshop-coordination/GovernorDecision)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Flags a GovernorDecision for human-in-the-loop approval when the governor pipeline reaches :escalate? or :request-approval."))
+
+  (action :precision-instrument-workshop-coordination/fulfill-supply-order
+    (:target :precision-instrument-workshop-coordination/SupplyOrder)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Marks a SupplyOrder as fulfilled and records receipt timestamp, triggering downstream task-readiness checks."))
+
+  (action :precision-instrument-workshop-coordination/capture-actor-state
+    (:target :precision-instrument-workshop-coordination/ActorStateSnapshot)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Snapshots the current InstrumentMakerActor langgraph state at the active pipeline stage for audit and replay purposes."))
+
+)
